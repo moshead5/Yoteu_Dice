@@ -15,10 +15,11 @@
   const CUP_HOME = new V3(-5.0, 0, -1.1);
   const CUP_R = 1.45;                          // 통 바닥 반지름(충돌용)
   const LIFT = 1.4;                            // 잡았을 때 들어올리는 높이
-  const keepPos = slot => new V3(-2.9 + slot * 1.45, 0.5, 3.25);
+  const keepPos = slot => new V3(-2.4 + slot * 1.2, 0.36, 3.25);
   // 통 안 주사위 자리 (통 로컬 좌표)
-  const CUP_SLOTS = [new V3(-0.45, 0.78, -0.42), new V3(0.5, 0.78, -0.38), new V3(-0.42, 0.78, 0.5), new V3(0.48, 0.8, 0.46), new V3(0.02, 1.72, 0.04)];
+  const CUP_SLOTS = [new V3(-0.4, 0.62, -0.38), new V3(0.42, 0.62, -0.34), new V3(-0.38, 0.62, 0.42), new V3(0.42, 0.63, 0.4), new V3(0.02, 1.36, 0.03)];
 
+  const DS = 0.72;                             // 주사위 한 변 길이
   const ease = t => 1 - Math.pow(1 - t, 3);
   const smooth = t => t * t * (3 - 2 * t);
 
@@ -68,7 +69,7 @@
   function halfHeight(q) {
     _m.makeRotationFromQuaternion(q);
     const e = _m.elements;
-    return 0.5 * (Math.abs(e[1]) + Math.abs(e[5]) + Math.abs(e[9]));
+    return DS / 2 * (Math.abs(e[1]) + Math.abs(e[5]) + Math.abs(e[9]));
   }
   // 가장 가까운 '한 면이 위' 자세와 그때 위를 보는 몸체 축
   function nearestUpright(q) {
@@ -116,7 +117,7 @@
           b.w.multiplyScalar(Math.max(0, 1 - 2.2 * dt));
         }
         // 벽
-        const r = 0.5;
+        const r = DS / 2;
         const wall = (axis, min, max) => {
           if (b.p[axis] < min + r) { b.p[axis] = min + r; if (b.v[axis] < 0) { if (-b.v[axis] > 2) events.push({ t, type: 'wall', s: Math.min(1, -b.v[axis] / 12) }); b.v[axis] *= -0.5; b.w.multiplyScalar(0.85); } }
           if (b.p[axis] > max - r) { b.p[axis] = max - r; if (b.v[axis] > 0) { if (b.v[axis] > 2) events.push({ t, type: 'wall', s: Math.min(1, b.v[axis] / 12) }); b.v[axis] *= -0.5; b.w.multiplyScalar(0.85); } }
@@ -125,7 +126,7 @@
         wall('z', PLAY.minZ, PLAY.maxZ);
         // 제자리로 돌아온 통 바닥(원기둥)과 충돌 (공중에서 나가는 동안은 무시)
         if (t > 0.5 && b.p.y < 2.6) {
-          const dx = b.p.x - CUP_HOME.x, dz = b.p.z - CUP_HOME.z, d = Math.hypot(dx, dz), min = CUP_R + 0.55;
+          const dx = b.p.x - CUP_HOME.x, dz = b.p.z - CUP_HOME.z, d = Math.hypot(dx, dz), min = CUP_R + DS * 0.55;
           if (d < min && d > 1e-4) {
             const nx = dx / d, nz = dz / d;
             b.p.x = CUP_HOME.x + nx * min; b.p.z = CUP_HOME.z + nz * min;
@@ -142,14 +143,14 @@
           b.w.multiplyScalar(0.86);
           b.v.x *= 0.94; b.v.z *= 0.94;
           if (b.q.angleTo(up.q) < 0.004 && speed < 0.04) {
-            b.q.copy(up.q); b.p.y = 0.5; b.v.set(0, 0, 0); b.w.set(0, 0, 0); b.done = true; b.face = up.face;
+            b.q.copy(up.q); b.p.y = DS / 2; b.v.set(0, 0, 0); b.w.set(0, 0, 0); b.done = true; b.face = up.face;
           }
         }
       }
       // 주사위끼리 충돌 (구 근사)
       for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
         const a = bodies[i], b = bodies[j];
-        const d = new V3().subVectors(b.p, a.p), dist = d.length(), min = 1.08;
+        const d = new V3().subVectors(b.p, a.p), dist = d.length(), min = DS * 1.08;
         if (dist < min && dist > 1e-5) {
           d.divideScalar(dist);
           const push = (min - dist) / 2;
@@ -170,7 +171,7 @@
     }
     // 시간 초과 시 강제로 눕힘
     for (const b of bodies) {
-      if (!b.done) { const up = nearestUpright(b.q); b.q.copy(up.q); b.p.y = 0.5; b.face = up.face; }
+      if (!b.done) { const up = nearestUpright(b.q); b.q.copy(up.q); b.p.y = DS / 2; b.face = up.face; }
     }
     frames.push(bodies.map(b => ({ p: b.p.clone(), q: b.q.clone() })));
     return { frames, events, dt };
@@ -214,7 +215,7 @@
       s.add(felt);
       const slotMat = new THREE.MeshBasicMaterial({ color: 0x0c3d2b, transparent: true, opacity: 0.55 });
       for (let i = 0; i < 5; i++) {
-        const slot = new THREE.Mesh(new THREE.PlaneGeometry(1.25, 1.25), slotMat);
+        const slot = new THREE.Mesh(new THREE.PlaneGeometry(0.98, 0.98), slotMat);
         slot.rotation.x = -Math.PI / 2;
         slot.position.copy(keepPos(i)).setY(0.01);
         s.add(slot);
@@ -240,7 +241,7 @@
       s.add(this.cup);
 
       const mats = FACE_VALUES.map(v => new THREE.MeshStandardMaterial({ map: faceTexture(v), roughness: 0.35 }));
-      const geo = new THREE.BoxGeometry(1, 1, 1);
+      const geo = new THREE.BoxGeometry(DS, DS, DS);
       this.dice = [];
       for (let i = 0; i < 5; i++) {
         const m = new THREE.Mesh(geo, mats);
@@ -438,7 +439,7 @@
       const last = sim.frames[sim.frames.length - 1];
       idx.forEach((i, k) => {
         const m = this.dice[i];
-        m.position.copy(last[k].p).setY(0.5);
+        m.position.copy(last[k].p).setY(DS / 2);
         m.quaternion.copy(last[k].q).multiply(fixes[k]);
         m.userData.loc = 'table';
         m.userData.tablePos = m.position.clone();
@@ -468,7 +469,7 @@
         this.tween(0.28, t => {
           const e = ease(t);
           m.position.lerpVectors(from, to, e);
-          m.position.y = 0.5 + Math.sin(Math.PI * t) * 0.9;
+          m.position.y = DS / 2 + Math.sin(Math.PI * t) * 0.8;
           m.quaternion.copy(qFrom).slerp(qTo, e);
         });
       });
@@ -505,8 +506,8 @@
       const spots = [];
       for (let i = 0; i < 5; i++) {
         let p, tries = 0;
-        do { p = new V3(-2.8 + Math.random() * 8.5, 0.5, -3.3 + Math.random() * 4.6); tries++; }
-        while (tries < 200 && spots.some(q => q.distanceTo(p) < 1.6));
+        do { p = new V3(-2.6 + Math.random() * 8.6, DS / 2, -3.4 + Math.random() * 4.9); tries++; }
+        while (tries < 200 && spots.some(q => q.distanceTo(p) < 1.25));
         spots.push(p);
       }
       return spots;
