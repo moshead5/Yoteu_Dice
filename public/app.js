@@ -4,6 +4,7 @@
   const C = Yacht.CATEGORIES;
   const DIFF_LABEL = { easy: '쉬움', normal: '보통', hard: '어려움' };
   const isFile = location.protocol === 'file:';
+  const store = (area, k, v) => { try { const st = window[area]; if (v === undefined) return st.getItem(k); if (v === null) st.removeItem(k); else st.setItem(k, v); } catch (e) { return null; } };
 
   let ctrl = null;          // 현재 컨트롤러 (LocalRoom | RemoteRoom)
   let state = null;         // 마지막으로 받은 방 상태
@@ -24,7 +25,7 @@
   function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
   function myName() {
     const n = $('#name-input').value.trim().slice(0, 16);
-    if (n) localStorage.setItem('yacht.name', n);
+    if (n) store('localStorage', 'yacht.name', n);
     return n;
   }
 
@@ -94,7 +95,7 @@
       try {
         const r = await fetch('/api/action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...a, id: this.myId, token: this.token }) });
         const j = await r.json().catch(() => ({}));
-        if (r.status === 401) { sessionStorage.removeItem('yacht.session'); toast(j.error); backToMenu(); return; }
+        if (r.status === 401) { store('sessionStorage', 'yacht.session', null); toast(j.error); backToMenu(); return; }
         if (!r.ok) toast(j.error || '요청 실패');
       } catch (e) { toast('서버에 연결할 수 없습니다'); }
     }
@@ -115,8 +116,8 @@
     try {
       const r = await fetch('/api/join', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(saved || { name }) });
       const j = await r.json();
-      if (!r.ok) { if (saved) { sessionStorage.removeItem('yacht.session'); return; } return toast(j.error); }
-      sessionStorage.setItem('yacht.session', JSON.stringify(j));
+      if (!r.ok) { if (saved) { store('sessionStorage', 'yacht.session', null); return; } return toast(j.error); }
+      store('sessionStorage', 'yacht.session', JSON.stringify(j));
       ctrl = new RemoteRoom(j.id, j.token);
       loadShareUrl();
     } catch (e) {
@@ -135,7 +136,7 @@
   function onState(s) {
     state = JSON.parse(JSON.stringify(s));
     const me = state.members.find(m => m.id === ctrl.myId);
-    if (!me && !ctrl.solo) { sessionStorage.removeItem('yacht.session'); toast('방에서 나왔습니다'); backToMenu(); return; }
+    if (!me && !ctrl.solo) { store('sessionStorage', 'yacht.session', null); toast('방에서 나왔습니다'); backToMenu(); return; }
     if (state.game) { show('#screen-game'); renderGame(); }
     else { show('#screen-lobby'); renderLobby(); $('#result-modal').classList.add('hidden'); resultShownFor = null; }
     prevGame = state.game;
@@ -251,7 +252,7 @@
   }
 
   // ---------- 이벤트 ----------
-  $('#name-input').value = localStorage.getItem('yacht.name') || '';
+  $('#name-input').value = store('localStorage', 'yacht.name') || '';
   if (isFile) {
     $('#btn-multi').disabled = true;
     $('#multi-note').textContent = '멀티플레이는 방장이 node server.js 로 서버를 연 뒤 그 주소로 접속해야 합니다.';
@@ -264,7 +265,7 @@
   $('#btn-multi').onclick = () => joinRemote();
   $('#btn-add-bot').onclick = () => ctrl.act({ type: 'addBot', difficulty: $('#bot-diff').value });
   $('#btn-start').onclick = () => ctrl.act({ type: 'start', shuffle: $('#chk-shuffle').checked });
-  $('#btn-leave').onclick = async () => { await ctrl.act({ type: 'leave' }); sessionStorage.removeItem('yacht.session'); backToMenu(); };
+  $('#btn-leave').onclick = async () => { await ctrl.act({ type: 'leave' }); store('sessionStorage', 'yacht.session', null); backToMenu(); };
   $('#btn-copy').onclick = () => navigator.clipboard.writeText(shareUrl.split(' ')[0]).then(() => toast('주소를 복사했습니다'), () => toast(shareUrl));
   $('#member-list').onclick = e => { const id = e.target.dataset.kick; if (id) ctrl.act({ type: 'kick', target: id }); };
   $('#btn-roll').onclick = () => ctrl.act({ type: 'roll' });
@@ -277,8 +278,14 @@
     if (td) ctrl.act({ type: 'score', cat: td.dataset.cat });
   };
   $('#btn-exit').onclick = async () => {
-    if (state && state.game && state.game.phase === 'playing' && !confirm('게임에서 나갈까요?')) return;
-    if (!ctrl.solo) { await ctrl.act({ type: 'leave' }); sessionStorage.removeItem('yacht.session'); }
+    const btn = $('#btn-exit');
+    if (state && state.game && state.game.phase === 'playing' && !btn.dataset.armed) {
+      btn.dataset.armed = '1'; btn.textContent = '한 번 더 누르면 나가기';
+      setTimeout(() => { delete btn.dataset.armed; btn.textContent = '메뉴'; }, 3000);
+      return;
+    }
+    delete btn.dataset.armed; btn.textContent = '메뉴';
+    if (!ctrl.solo) { await ctrl.act({ type: 'leave' }); store('sessionStorage', 'yacht.session', null); }
     backToMenu();
   };
   $('#btn-again').onclick = () => { $('#result-modal').classList.add('hidden'); resultShownFor = null; ctrl.act({ type: 'start', shuffle: true }); };
@@ -301,6 +308,6 @@
   $('#btn-rules-close').onclick = () => $('#rules-modal').classList.add('hidden');
 
   // 새로고침 시 멀티 세션 복구
-  const saved = sessionStorage.getItem('yacht.session');
+  const saved = store('sessionStorage', 'yacht.session');
   if (saved && !isFile) joinRemote(JSON.parse(saved));
 })();
