@@ -1,7 +1,7 @@
 {
   "name": "yacht-dice",
   "version": "1.0.0",
-  "description": "HTML 웹 야추 다이스 (솔로 봇 대전 + 로컬 서버 멀티플레이)",
+  "description": "HTML 웹 요트 다이스 (솔로 봇 대전 + 로컬 서버 멀티플레이)",
   "main": "server.js",
   "scripts": { "start": "node server.js" },
   "engines": { "node": ">=18" },

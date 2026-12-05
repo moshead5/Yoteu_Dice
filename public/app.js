@@ -85,10 +85,10 @@
 
   // ---------- 멀티: 서버 방 ----------
   class RemoteRoom {
-    constructor(id, token) {
+    constructor(room, id, token) {
       this.solo = false;
-      this.myId = id; this.token = token;
-      this.es = new EventSource(`/events?id=${encodeURIComponent(id)}&token=${encodeURIComponent(token)}`);
+      this.room = room; this.myId = id; this.token = token;
+      this.es = new EventSource(`/events?room=${encodeURIComponent(room)}&id=${encodeURIComponent(id)}&token=${encodeURIComponent(token)}`);
       this.es.onmessage = ev => onState(JSON.parse(ev.data));
       this.es.onerror = () => {
         if (this.es.readyState === EventSource.CLOSED) { toast('서버 연결이 끊어졌습니다'); }
@@ -96,7 +96,7 @@
     }
     async act(a) {
       try {
-        const r = await fetch('/api/action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...a, id: this.myId, token: this.token }) });
+        const r = await fetch('/api/action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...a, room: this.room, id: this.myId, token: this.token }) });
         const j = await r.json().catch(() => ({}));
         if (r.status === 401) { store('sessionStorage', 'yacht.session', null); toast(j.error); backToMenu(); return; }
         if (!r.ok) toast(j.error || '요청 실패');
@@ -107,24 +107,33 @@
 
   let shareUrl = location.origin;
   function loadShareUrl() {
+    // 이미 공개 주소(터널 등)로 접속했다면 그 주소를 그대로 초대 주소로 쓴다
     if (!/^(localhost|127\.|\[::1\])/.test(location.host)) return;
     fetch('/api/info').then(r => r.json()).then(j => {
       if (j.urls && j.urls.length) { shareUrl = j.urls.join('  '); if (state && !state.game) renderLobby(); }
     }).catch(() => {});
   }
 
-  async function joinRemote(saved) {
-    const name = saved ? '' : myName();
-    if (!saved && !name) return toast('닉네임을 입력하세요');
+  // mode: 'create' | 'join' | 'resume'
+  async function enterRemote(mode, saved) {
+    const name = mode === 'resume' ? '' : myName();
+    if (mode !== 'resume' && !name) return toast('닉네임을 입력하세요');
+    let body, url;
+    if (mode === 'create') { url = '/api/create'; body = { name }; }
+    else if (mode === 'join') {
+      const room = $('#code-input').value.trim().toUpperCase();
+      if (!room) { $('#code-input').focus(); return toast('방 코드를 입력하세요'); }
+      url = '/api/join'; body = { name, room };
+    } else { url = '/api/join'; body = saved; }
     try {
-      const r = await fetch('/api/join', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(saved || { name }) });
+      const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const j = await r.json();
-      if (!r.ok) { if (saved) { store('sessionStorage', 'yacht.session', null); return; } return toast(j.error); }
+      if (!r.ok) { if (mode === 'resume') { store('sessionStorage', 'yacht.session', null); return; } return toast(j.error); }
       store('sessionStorage', 'yacht.session', JSON.stringify(j));
-      ctrl = new RemoteRoom(j.id, j.token);
+      ctrl = new RemoteRoom(j.room, j.id, j.token);
       loadShareUrl();
     } catch (e) {
-      if (!saved) toast('서버에 연결할 수 없습니다. node server.js 로 서버를 열었는지 확인하세요.');
+      if (mode !== 'resume') toast('서버에 연결할 수 없습니다. 방장이 node server.js 로 서버를 열었는지 확인하세요.');
     }
   }
 
@@ -197,7 +206,8 @@
 
   function renderLobby() {
     const isHost = state.hostId === ctrl.myId;
-    $('#share-url').textContent = shareUrl;
+    $('#share-url').textContent = inviteUrl();
+    $('#room-code').textContent = state.code || '';
     $('#member-list').innerHTML = state.members.map(m => `
       <li>
                 <span class="name">${esc(m.name)}</span>
@@ -286,7 +296,7 @@
   // ---------- 이벤트 ----------
   $('#name-input').value = store('localStorage', 'yacht.name') || '';
   if (isFile) {
-    $('#btn-multi').disabled = true;
+    $('#btn-create').disabled = true; $('#btn-join').disabled = true; $('#code-input').disabled = true;
     $('#multi-note').textContent = '멀티플레이는 방장이 node server.js 로 서버를 연 뒤 그 주소로 접속해야 합니다.';
   }
   $('#btn-solo').onclick = () => {
@@ -294,11 +304,16 @@
     ctrl = new LocalRoom(name, Number($('#solo-bots').value), $('#solo-diff').value);
     ctrl.start();
   };
-  $('#btn-multi').onclick = () => joinRemote();
+  $('#btn-create').onclick = () => enterRemote('create');
+  $('#btn-join').onclick = () => enterRemote('join');
+  $('#code-input').addEventListener('keydown', e => { if (e.key === 'Enter') enterRemote('join'); });
+  $('#code-input').addEventListener('input', e => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); });
+  $('#btn-copy-code').onclick = () => navigator.clipboard.writeText(state.code).then(() => toast('방 코드를 복사했습니다'), () => toast(state.code));
   $('#btn-add-bot').onclick = () => ctrl.act({ type: 'addBot', difficulty: $('#bot-diff').value });
   $('#btn-start').onclick = () => ctrl.act({ type: 'start', shuffle: $('#chk-shuffle').checked });
   $('#btn-leave').onclick = async () => { await ctrl.act({ type: 'leave' }); store('sessionStorage', 'yacht.session', null); backToMenu(); };
-  $('#btn-copy').onclick = () => navigator.clipboard.writeText(shareUrl.split(' ')[0]).then(() => toast('주소를 복사했습니다'), () => toast(shareUrl));
+  function inviteUrl() { return `${shareUrl.split(' ')[0]}/?room=${state && state.code || ''}`; }
+  $('#btn-copy').onclick = () => navigator.clipboard.writeText(inviteUrl()).then(() => toast('초대 주소를 복사했습니다'), () => toast(inviteUrl()));
   $('#member-list').onclick = e => { const id = e.target.dataset.kick; if (id) ctrl.act({ type: 'kick', target: id }); };
   $('#btn-mute').onclick = () => { Sound.setMuted(!Sound.muted); updateMute(); };
   $('#vol').addEventListener('input', e => { Sound.setVolume(e.target.value / 100); if (Sound.muted) Sound.setMuted(false); updateMute(); });
@@ -347,5 +362,7 @@
 
   // 새로고침 시 멀티 세션 복구
   const saved = store('sessionStorage', 'yacht.session');
-  if (saved && !isFile) joinRemote(JSON.parse(saved));
+  if (saved && !isFile) enterRemote('resume', JSON.parse(saved));
+  // 주소에 ?room=코드 가 붙어 있으면 코드 칸을 채워 둔다
+  try { const c = new URLSearchParams(location.search).get('room'); if (c) $('#code-input').value = c.toUpperCase(); } catch (e) { /* 무시 */ }
 })();

@@ -3,14 +3,14 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>야추 다이스</title>
+<title>요트 다이스</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <div id="app">
   <!-- 메인 메뉴 -->
   <section id="screen-menu" class="screen">
-    <h1 class="logo">야추 다이스</h1>
+    <h1 class="logo">요트 다이스</h1>
     <div class="card menu-card">
       <label>닉네임 <input id="name-input" maxlength="16" placeholder="이름을 입력하세요"></label>
       <div class="menu-section">
@@ -31,8 +31,12 @@
       </div>
       <div class="menu-section">
         <h2>멀티플레이</h2>
-        <p id="multi-note" class="muted">이 주소의 서버 방에 입장합니다.</p>
-        <button id="btn-multi" class="primary">방 입장</button>
+        <p id="multi-note" class="muted">방장이 방을 만들면 방 코드가 나옵니다. 친구는 그 코드를 입력해서 들어옵니다.</p>
+        <button id="btn-create" class="primary">방 만들기</button>
+        <div class="join-row">
+          <input id="code-input" maxlength="8" placeholder="방 코드 (예: K7QX)" autocomplete="off" autocapitalize="characters" spellcheck="false">
+          <button id="btn-join">참가</button>
+        </div>
       </div>
       <button id="btn-rules" class="link">규칙 보기</button>
     </div>
@@ -42,8 +46,13 @@
   <section id="screen-lobby" class="screen hidden">
     <h1 class="logo small">대기실</h1>
     <div class="card">
-      <p class="muted">같은 네트워크의 친구는 아래 주소로 접속하세요.</p>
-      <p class="share"><code id="share-url"></code> <button id="btn-copy" class="small">복사</button></p>
+      <div class="room-code">
+        <span class="muted">방 코드</span>
+        <strong id="room-code"></strong>
+        <button id="btn-copy-code" class="small">코드 복사</button>
+      </div>
+      <p class="muted">친구는 아래 초대 주소로 들어오면 코드가 미리 채워집니다. 주소로 직접 들어온 경우 "참가"에 코드를 입력하면 됩니다.</p>
+      <p class="share"><code id="share-url"></code> <button id="btn-copy" class="small">주소 복사</button></p>
       <ul id="member-list" class="member-list"></ul>
       <div id="host-controls" class="host-controls">
         <div class="row">

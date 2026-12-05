@@ -1,4 +1,4 @@
-// 야추 다이스 핵심 규칙 + 봇 AI (브라우저/Node 공용)
+// 요트 다이스 핵심 규칙 + 봇 AI (브라우저/Node 공용)
 (function (root) {
   const CATEGORIES = [
     { id: 'ones', name: '에이스', desc: '1의 눈 합', upper: true, face: 1 },

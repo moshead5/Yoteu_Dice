@@ -113,3 +113,10 @@ button.link { background: none; border: none; color: var(--muted); text-decorati
 .roll-status { display: inline-block; margin-top: 10px; padding: 10px 22px; border-radius: 99px; background: rgba(0,0,0,.25); font-weight: 800; color: #d8ece2; }
 .roll-status.mine { background: var(--accent); color: var(--accent-ink); }
 .board canvas { cursor: default; }
+
+.join-row { display: flex; gap: 8px; margin-top: 10px; }
+.join-row input { margin: 0; text-transform: uppercase; letter-spacing: 4px; font-weight: 800; text-align: center; }
+.join-row input::placeholder { letter-spacing: 0; font-weight: 400; text-transform: none; }
+.join-row button { flex: 0 0 auto; }
+.room-code { display: flex; align-items: center; justify-content: center; gap: 14px; background: #efe9d8; border-radius: 14px; padding: 14px; margin-bottom: 14px; }
+.room-code strong { font-size: 40px; letter-spacing: 8px; font-family: ui-monospace, "SF Mono", Consolas, monospace; color: #7a1f1f; }
