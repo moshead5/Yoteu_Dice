@@ -10,7 +10,7 @@ const Y = require('./public/game.js');
 const PORT = Number(process.argv[2] || process.env.PORT || 3000);
 const PUBLIC = path.join(__dirname, 'public');
 const MAX_PLAYERS = 6;
-const BOT_DELAY = 750;
+const BOT_DELAY = 800;
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' };
 
 // ---------- 방 상태 (서버 하나 = 방 하나) ----------
@@ -18,6 +18,7 @@ const room = {
   members: [],   // {id, token, name, isBot, difficulty, conns:Set, connected, joinedAt}
   hostId: null,
   game: null,    // Y.createGame 결과 (players[i].id 로 멤버와 연결)
+  shaking: null, // 지금 통을 흔드는 플레이어 id
   log: [],
   version: 0,
 };
@@ -31,6 +32,7 @@ function publicState() {
     maxPlayers: MAX_PLAYERS,
     members: room.members.map(m => ({ id: m.id, name: m.name, isBot: m.isBot, difficulty: m.difficulty, connected: m.isBot || m.connected })),
     game: room.game,
+    shaking: room.shaking,
     log: room.log.slice(-30),
   };
 }
@@ -72,22 +74,29 @@ function removeMember(id) {
 
 // ---------- 봇 / 부재 플레이어 자동 진행 ----------
 function scheduleBot() {
-  clearTimeout(botTimer);
   const g = room.game;
-  if (!g || g.phase !== 'playing') return;
-  const gp = g.players[g.current];
+  const gp = g && g.phase === 'playing' ? g.players[g.current] : null;
+  if (gp && gp.isBot && room.shaking === gp.id) return; // 흔드는 중: 던지기 타이머 유지
+  clearTimeout(botTimer);
+  if (!gp) return;
   const m = memberById(gp.id);
   const auto = gp.isBot || !m || !m.connected;
   if (!auto) return;
-  // 접속이 끊긴 사람은 15초 기다린 뒤 대신 진행
-  const delay = gp.isBot ? BOT_DELAY : 15000;
+  // 접속이 끊긴 사람은 15초 기다린 뒤 대신 진행. 봇은 던지는 연출이 끝날 시간을 둔다
+  const delay = !gp.isBot ? 15000 : g.rollsLeft === Y.ROLLS_PER_TURN ? BOT_DELAY : BOT_DELAY + 900;
   botTimer = setTimeout(() => {
     if (room.game !== g || g.players[g.current] !== gp || g.phase !== 'playing') return;
     const a = Y.botAction(g, gp.difficulty || 'normal');
-    if (a.type === 'roll') Y.roll(g);
-    else if (a.type === 'hold') { Y.setHeld(g, a.held); Y.roll(g); }
-    else scoreAndLog(g, a.cat);
+    if (a.type === 'score') { room.shaking = null; scoreAndLog(g, a.cat); broadcast(); return; }
+    if (a.type === 'hold') Y.setHeld(g, a.held);
+    room.shaking = gp.id;
     broadcast();
+    botTimer = setTimeout(() => {
+      if (room.game !== g || g.players[g.current] !== gp || g.phase !== 'playing') return;
+      room.shaking = null;
+      Y.roll(g);
+      broadcast();
+    }, 700);
   }, delay);
 }
 
@@ -138,6 +147,7 @@ function handleAction(me, body) {
       if (room.members.length < 2) throw new Error('2명 이상 필요합니다 (봇 추가 가능)');
       const order = room.members.slice();
       if (body.shuffle) order.sort(() => Math.random() - 0.5);
+      room.shaking = null;
       room.game = Y.createGame(order.map(m => ({ id: m.id, name: m.name, isBot: m.isBot, difficulty: m.difficulty })));
       addLog(`게임 시작! 순서: ${order.map(m => m.name).join(' → ')}`);
       return;
@@ -148,7 +158,13 @@ function handleAction(me, body) {
       addLog('대기실로 돌아왔습니다.');
       return;
     }
+    case 'shake':
+      if (!myTurn) throw new Error('내 차례가 아닙니다');
+      if (g.rollsLeft <= 0) throw new Error('더 이상 굴릴 수 없습니다');
+      room.shaking = me.id;
+      return;
     case 'roll':
+      room.shaking = null;
       if (!myTurn) throw new Error('내 차례가 아닙니다');
       if (Array.isArray(body.held)) Y.setHeld(g, body.held);
       Y.roll(g);
@@ -159,6 +175,7 @@ function handleAction(me, body) {
       return;
     case 'score':
       if (!myTurn) throw new Error('내 차례가 아닙니다');
+      room.shaking = null;
       scoreAndLog(g, String(body.cat));
       return;
     case 'leave':
@@ -283,7 +300,7 @@ function lanIps() {
 
 server.listen(PORT, '0.0.0.0', () => {
   const ips = lanIps();
-  console.log('\n🎲 야추 다이스 서버가 열렸습니다!\n');
+  console.log('\n야추 다이스 서버가 열렸습니다!\n');
   console.log(`  방장(이 PC):   http://localhost:${PORT}`);
   for (const ip of ips) console.log(`  같은 네트워크: http://${ip}:${PORT}`);
   console.log('\n  다른 네트워크 친구는 공유기 포트포워딩(TCP ' + PORT + ') 후 공인 IP로 접속하세요.');

@@ -45,7 +45,7 @@
       this.log = [{ text: `게임 시작! 순서: ${this.members.map(m => m.name).join(' → ')}` }];
       this.emit();
     }
-    state() { return { hostId: 'me', members: this.members, game: this.game, log: this.log.slice(-30) }; }
+    state() { return { hostId: 'me', members: this.members, game: this.game, log: this.log.slice(-30), shaking: this.shaking || null }; }
     emit() { onState(this.state()); this.schedule(); }
     scoreAndLog(cat) {
       const g = this.game, p = g.players[g.current];
@@ -57,25 +57,28 @@
       clearTimeout(this.timer);
       const g = this.game;
       if (!g || g.phase !== 'playing' || !g.players[g.current].isBot) return;
+      const wait = g.rollsLeft === Yacht.ROLLS_PER_TURN ? 900 : 1700; // 던지는 연출 시간 확보
       this.timer = setTimeout(() => {
         const p = g.players[g.current];
         const a = Yacht.botAction(g, p.difficulty);
-        if (a.type === 'roll') Yacht.roll(g);
-        else if (a.type === 'hold') { Yacht.setHeld(g, a.held); Yacht.roll(g); }
-        else this.scoreAndLog(a.cat);
-        this.emit();
-      }, 800);
+        if (a.type === 'score') { this.scoreAndLog(a.cat); this.emit(); return; }
+        if (a.type === 'hold') { Yacht.setHeld(g, a.held); this.emit(); }
+        // 통 흔들기 → 던지기
+        this.shaking = p.id; onState(this.state());
+        this.timer = setTimeout(() => { this.shaking = null; Yacht.roll(g); this.emit(); }, 700);
+      }, wait);
     }
     async act(a) {
       const g = this.game;
       try {
         if (a.type === 'start') { this.start(); return; }
         if (!g || g.players[g.current].id !== 'me') throw new Error('내 차례가 아닙니다');
-        if (a.type === 'roll') Yacht.roll(g);
+        if (a.type === 'shake') { this.shaking = 'me'; onState(this.state()); return; }
+        if (a.type === 'roll') { this.shaking = null; Yacht.roll(g); }
         else if (a.type === 'hold') Yacht.toggleHold(g, a.index);
         else if (a.type === 'score') this.scoreAndLog(a.cat);
         this.emit();
-      } catch (e) { toast(e.message); }
+      } catch (e) { this.shaking = null; toast(e.message); onState(this.state()); }
     }
     close() { clearTimeout(this.timer); }
   }
@@ -133,12 +136,80 @@
   }
 
   // ---------- 렌더링 ----------
+  // ---------- 3D 탁자 / 흔들기 ----------
+  let board = null, animating = false, localShake = null;
+  function getBoard() {
+    if (!board) {
+      board = new Dice3D($('#board'), {
+        onDieClick: i => { if (canHold()) ctrl.act({ type: 'hold', index: i }); },
+        onCupDown: () => startShake(),
+        canShake: () => canRoll(),
+      });
+    }
+    return board;
+  }
+  function isMyTurn() { const g = state && state.game; return !!(g && g.phase === 'playing' && g.players[g.current].id === ctrl.myId); }
+  function canRoll() { return isMyTurn() && state.game.rollsLeft > 0 && !animating; }
+  function canHold() { const g = state.game; return isMyTurn() && g.rollsLeft > 0 && g.rollsLeft < Yacht.ROLLS_PER_TURN && !animating; }
+  function startShake() {
+    Sound.unlock();
+    if (localShake || !canRoll()) return;
+    localShake = { at: performance.now() };
+    getBoard().shake(true); Sound.rattle(true);
+    $('#btn-roll').classList.add('shaking');
+    ctrl.act({ type: 'shake' });
+  }
+  function endShake() {
+    if (!localShake || localShake.releasing) return;
+    localShake.releasing = true;
+    const wait = Math.max(0, 450 - (performance.now() - localShake.at));
+    setTimeout(() => {
+      localShake = null;
+      Sound.rattle(false);
+      $('#btn-roll').classList.remove('shaking');
+      ctrl.act({ type: 'roll' });
+    }, wait);
+  }
+
+  function sync3d(prev, s) {
+    const g = s.game, b = getBoard();
+    if (!g) { b.clear(); return; }
+    const rolled = g.rollsLeft < Yacht.ROLLS_PER_TURN;
+    const turnChanged = !prev || prev.current !== g.current || prev.round !== g.round || prev.phase !== g.phase;
+    const rolledNow = prev && !turnChanged && g.phase === 'playing' && g.rollsLeft < prev.rollsLeft;
+    // 점수 기록 효과음
+    const lk = x => x && x.lastScored ? `${x.lastScored.player}:${x.lastScored.cat}:${x.round}` : '';
+    if (prev && lk(g) && lk(g) !== lk(prev)) {
+      const ls = g.lastScored, p = g.players[ls.player];
+      const t = Yacht.totals(p.scores);
+      const bonusNow = Yacht.CATEGORIES.find(c => c.id === ls.cat).upper && t.bonus && t.upper - ls.pts < Yacht.BONUS_THRESHOLD;
+      if ((ls.cat === 'yacht' || ls.cat === 'largeStraight') && ls.pts || bonusNow) Sound.big(); else Sound.score(ls.pts);
+    }
+    if (rolledNow) {
+      animating = true;
+      b.shake(false); Sound.rattle(false);
+      b.throwDice(g.dice, g.held).then(() => { animating = false; if (state && state.game) renderGame(); });
+    } else if (turnChanged) {
+      animating = false;
+      if (rolled) b.setInstant(g.dice, g.held, true); else b.clear();
+      if (g.phase === 'playing' && g.players[g.current].id === ctrl.myId && prev) setTimeout(() => Sound.myTurn(), 250);
+    } else if (rolled && prev && prev.held.join() !== g.held.join()) {
+      b.setHeld(g.held);
+      Sound.hold(g.held.filter(Boolean).length > prev.held.filter(Boolean).length);
+    }
+    // 다른 사람(봇) 흔들기
+    const otherShaking = s.shaking && s.shaking !== ctrl.myId && !rolledNow;
+    if (otherShaking) { b.shake(true); Sound.rattle(true); }
+    else if (!localShake) { b.shake(false); Sound.rattle(false); }
+  }
+
   function onState(s) {
+    const prev = prevGame;
     state = JSON.parse(JSON.stringify(s));
     const me = state.members.find(m => m.id === ctrl.myId);
     if (!me && !ctrl.solo) { store('sessionStorage', 'yacht.session', null); toast('방에서 나왔습니다'); backToMenu(); return; }
-    if (state.game) { show('#screen-game'); renderGame(); }
-    else { show('#screen-lobby'); renderLobby(); $('#result-modal').classList.add('hidden'); resultShownFor = null; }
+    if (state.game) { show('#screen-game'); sync3d(prev, state); renderGame(); }
+    else { if (board) board.clear(); show('#screen-lobby'); renderLobby(); $('#result-modal').classList.add('hidden'); resultShownFor = null; }
     prevGame = state.game;
   }
 
@@ -147,8 +218,7 @@
     $('#share-url').textContent = shareUrl;
     $('#member-list').innerHTML = state.members.map(m => `
       <li>
-        <span>${m.isBot ? '🤖' : '🙂'}</span>
-        <span class="name">${esc(m.name)}</span>
+                <span class="name">${esc(m.name)}</span>
         ${m.id === state.hostId ? '<span class="badge host">방장</span>' : ''}
         ${m.id === ctrl.myId ? '<span class="badge me">나</span>' : ''}
         ${!m.connected ? '<span class="badge off">끊김</span>' : ''}
@@ -161,18 +231,12 @@
     $('#btn-start').textContent = state.members.length < 2 ? '2명 이상 필요 (봇 추가 가능)' : '게임 시작';
   }
 
-  function pips(n) {
-    const map = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
-    let h = '';
-    for (let i = 0; i < 9; i++) h += map[n].includes(i) ? `<span class="pip${n === 1 ? ' red' : ''}"></span>` : '<span></span>';
-    return h;
-  }
-
   function renderGame() {
     const g = state.game;
     const cur = g.players[g.current];
     const myTurn = g.phase === 'playing' && cur.id === ctrl.myId;
     const rolled = g.rollsLeft < Yacht.ROLLS_PER_TURN;
+    const rolledVisible = rolled && !animating;
     const meIdx = g.players.findIndex(p => p.id === ctrl.myId);
 
     $('#round-info').textContent = g.phase === 'over' ? '게임 종료' : `라운드 ${g.round} / ${Yacht.ROUNDS}`;
@@ -180,37 +244,23 @@
     banner.classList.toggle('mine', myTurn);
     banner.textContent = g.phase === 'over' ? '게임 종료!' : myTurn ? '내 차례!' : `${cur.name}의 차례${meIdx < 0 ? ' (관전 중)' : ''}`;
 
-    // 굴림 애니메이션 대상 계산
-    const animate = prevGame && prevGame.phase === 'playing' && g.phase === 'playing' &&
-      prevGame.current === g.current && prevGame.round === g.round && g.rollsLeft < prevGame.rollsLeft;
-    const tray = $('#dice-tray');
-    tray.innerHTML = g.dice.map((d, i) => {
-      const cls = ['die'];
-      if (!rolled) cls.push('blank');
-      else {
-        if (g.held[i]) cls.push('held');
-        if (myTurn && g.rollsLeft > 0) cls.push('clickable');
-        if (animate && !(prevGame.rollsLeft < Yacht.ROLLS_PER_TURN && prevGame.held[i])) cls.push('rolling');
-      }
-      return `<div class="${cls.join(' ')}" data-die="${i}">${rolled ? pips(d) : ''}</div>`;
-    }).join('');
-
+    getBoard().clickable = canHold();
     const rb = $('#btn-roll');
-    rb.disabled = !myTurn || g.rollsLeft === 0;
-    rb.textContent = g.phase === 'over' ? '게임 종료' : myTurn ? (g.rollsLeft === 0 ? '족보를 선택하세요' : `굴리기 (${g.rollsLeft}회 남음)`) : '상대 차례';
-    $('#hold-hint').textContent = myTurn && rolled ? (g.rollsLeft > 0 ? '주사위를 눌러 고정하고 다시 굴리거나, 점수판에서 족보를 고르세요' : '점수판에서 기록할 족보를 고르세요') : '';
+    rb.disabled = !myTurn || g.rollsLeft === 0 || animating;
+    rb.textContent = g.phase === 'over' ? '게임 종료' : myTurn ? (g.rollsLeft === 0 ? '족보를 선택하세요' : `던지기 (${g.rollsLeft}회 남음)`) : (state.shaking ? `${cur.name}: 통 흔드는 중` : '상대 차례');
+    $('#hold-hint').textContent = !myTurn || animating ? '' : !rolled ? '버튼이나 주사위 통을 누르고 있다가 떼세요 (Space 키도 가능)' : g.rollsLeft > 0 ? '탁자 위 주사위를 눌러 고정하고 다시 던지거나, 점수판에서 족보를 고르세요' : '점수판에서 기록할 족보를 고르세요';
 
-    renderSheet(g, myTurn && rolled);
+    renderSheet(g, myTurn && rolledVisible, rolledVisible);
     $('#log').innerHTML = state.log.slice().reverse().map(l => `<div>${esc(l.text)}</div>`).join('');
 
     if (g.phase === 'over') showResult(g);
   }
 
-  function renderSheet(g, canPick) {
+  function renderSheet(g, canPick, showPreview) {
     const lastKey = g.lastScored ? `${g.lastScored.player}:${g.lastScored.cat}` : '';
     const prevLast = prevGame && prevGame.lastScored ? `${prevGame.lastScored.player}:${prevGame.lastScored.cat}` : '';
     const fresh = lastKey && lastKey !== prevLast;
-    const head = `<thead><tr><th>족보</th>${g.players.map((p, i) => `<th class="${i === g.current && g.phase === 'playing' ? 'turn' : ''}">${p.isBot ? '🤖 ' : ''}${esc(p.name)}${p.id === ctrl.myId ? ' (나)' : ''}</th>`).join('')}</tr></thead>`;
+    const head = `<thead><tr><th>족보</th>${g.players.map((p, i) => `<th class="${i === g.current && g.phase === 'playing' ? 'turn' : ''}">${esc(p.name)}${p.id === ctrl.myId ? ' (나)' : ''}</th>`).join('')}</tr></thead>`;
     const rows = [];
     const cell = (p, i, cat) => {
       const v = p.scores[cat];
@@ -219,7 +269,7 @@
         const just = fresh && g.lastScored.player === i && g.lastScored.cat === cat;
         return `<td class="${isCur ? 'turn ' : ''}${just ? 'just' : ''}">${v}</td>`;
       }
-      if (isCur && g.rollsLeft < Yacht.ROLLS_PER_TURN) {
+      if (isCur && showPreview) {
         const pv = Yacht.scoreFor(cat, g.dice);
         if (canPick) return `<td class="turn preview pick${pv ? '' : ' zero'}" data-cat="${cat}" title="여기에 기록">${pv}</td>`;
         return `<td class="turn preview${pv ? '' : ' zero'}">${pv}</td>`;
@@ -243,12 +293,12 @@
     resultShownFor = key;
     const ranked = g.players.map((p, i) => ({ p, i, t: Yacht.totals(p.scores).total })).sort((a, b) => b.t - a.t);
     const iWon = g.winners.some(i => g.players[i].id === ctrl.myId);
-    $('#result-title').textContent = iWon ? (g.winners.length > 1 ? '🤝 공동 우승!' : '🏆 승리!') : '게임 종료';
+    $('#result-title').textContent = iWon ? (g.winners.length > 1 ? '공동 우승!' : '승리!') : '게임 종료';
     $('#result-list').innerHTML = ranked.map(r => `<li class="${g.winners.includes(r.i) ? 'win' : ''}">${esc(r.p.name)}${r.p.id === ctrl.myId ? ' (나)' : ''} — ${r.t}점</li>`).join('');
     const isHost = ctrl.solo || state.hostId === ctrl.myId;
     $('#btn-again').classList.toggle('hidden', !isHost);
     $('#btn-menu').textContent = ctrl.solo ? '메뉴로' : isHost ? '대기실로' : '점수판 보기';
-    setTimeout(() => $('#result-modal').classList.remove('hidden'), 900);
+    setTimeout(() => { $('#result-modal').classList.remove('hidden'); Sound.win(iWon); }, 900);
   }
 
   // ---------- 이벤트 ----------
@@ -258,7 +308,7 @@
     $('#multi-note').textContent = '멀티플레이는 방장이 node server.js 로 서버를 연 뒤 그 주소로 접속해야 합니다.';
   }
   $('#btn-solo').onclick = () => {
-    const name = myName() || '나';
+    const name = myName() || '플레이어';
     ctrl = new LocalRoom(name, Number($('#solo-bots').value), $('#solo-diff').value);
     ctrl.start();
   };
@@ -268,11 +318,14 @@
   $('#btn-leave').onclick = async () => { await ctrl.act({ type: 'leave' }); store('sessionStorage', 'yacht.session', null); backToMenu(); };
   $('#btn-copy').onclick = () => navigator.clipboard.writeText(shareUrl.split(' ')[0]).then(() => toast('주소를 복사했습니다'), () => toast(shareUrl));
   $('#member-list').onclick = e => { const id = e.target.dataset.kick; if (id) ctrl.act({ type: 'kick', target: id }); };
-  $('#btn-roll').onclick = () => ctrl.act({ type: 'roll' });
-  $('#dice-tray').onclick = e => {
-    const d = e.target.closest('.die.clickable');
-    if (d) ctrl.act({ type: 'hold', index: Number(d.dataset.die) });
-  };
+  $('#btn-roll').addEventListener('pointerdown', e => { e.preventDefault(); startShake(); });
+  window.addEventListener('pointerup', () => endShake());
+  window.addEventListener('pointercancel', () => endShake());
+  window.addEventListener('blur', () => endShake());
+  $('#btn-mute').onclick = () => { Sound.setMuted(!Sound.muted); updateMute(); };
+  function updateMute() { $('#btn-mute').textContent = Sound.muted ? '소리 꺼짐' : '소리 켜짐'; }
+  updateMute();
+  document.addEventListener('pointerdown', () => Sound.unlock(), { once: true });
   $('#sheet').onclick = e => {
     const td = e.target.closest('td.pick');
     if (td) ctrl.act({ type: 'score', cat: td.dataset.cat });
@@ -296,9 +349,12 @@
   };
   document.addEventListener('keydown', e => {
     if (!state || !state.game || e.target.tagName === 'INPUT') return;
-    if (e.code === 'Space') { e.preventDefault(); if (!$('#btn-roll').disabled) $('#btn-roll').click(); }
-    if (/^Digit[1-5]$/.test(e.code)) { const d = document.querySelector(`.die.clickable[data-die="${Number(e.code.slice(5)) - 1}"]`); if (d) d.click(); }
+    if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) startShake(); }
+    if (/^Digit[1-5]$/.test(e.code) && canHold()) ctrl.act({ type: 'hold', index: Number(e.code.slice(5)) - 1 });
   });
+  document.addEventListener('keyup', e => { if (e.code === 'Space') endShake(); });
+
+  document.addEventListener('click', e => { if (e.target.closest('button') && !e.target.closest('#btn-roll')) Sound.click(); });
 
   // 규칙
   $('#rules-table').innerHTML = C.map(c => `<tr><td>${c.name}</td><td>${c.desc}</td></tr>`).join('');

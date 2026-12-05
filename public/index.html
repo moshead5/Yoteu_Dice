@@ -10,7 +10,7 @@
 <div id="app">
   <!-- 메인 메뉴 -->
   <section id="screen-menu" class="screen">
-    <h1 class="logo">🎲 야추 다이스</h1>
+    <h1 class="logo">야추 다이스</h1>
     <div class="card menu-card">
       <label>닉네임 <input id="name-input" maxlength="16" placeholder="이름을 입력하세요"></label>
       <div class="menu-section">
@@ -40,7 +40,7 @@
 
   <!-- 대기실 -->
   <section id="screen-lobby" class="screen hidden">
-    <h1 class="logo small">🎲 대기실</h1>
+    <h1 class="logo small">대기실</h1>
     <div class="card">
       <p class="muted">같은 네트워크의 친구는 아래 주소로 접속하세요.</p>
       <p class="share"><code id="share-url"></code> <button id="btn-copy" class="small">복사</button></p>
@@ -67,12 +67,15 @@
     <header class="game-header">
       <button id="btn-exit" class="small">메뉴</button>
       <div id="round-info"></div>
-      <button id="btn-rules2" class="small">규칙</button>
+      <div class="hdr-right">
+        <button id="btn-mute" class="small">소리 켜짐</button>
+        <button id="btn-rules2" class="small">규칙</button>
+      </div>
     </header>
     <div class="game-layout">
       <div class="play-area">
         <div id="turn-banner" class="turn-banner"></div>
-        <div id="dice-tray" class="dice-tray"></div>
+        <div id="board" class="board"></div>
         <p id="hold-hint" class="muted hint"></p>
         <button id="btn-roll" class="primary roll-btn">굴리기</button>
         <div id="log" class="log"></div>
@@ -99,7 +102,7 @@
   <div id="rules-modal" class="modal hidden">
     <div class="card rules">
       <h2>규칙</h2>
-      <p>12라운드 동안 매 차례 주사위 5개를 최대 3번 굴립니다. 굴린 뒤 원하는 주사위를 눌러 고정하고 나머지만 다시 굴릴 수 있습니다. 차례마다 비어 있는 족보 하나에 반드시 점수를 기록해야 하며(0점 가능), 모든 칸을 채우면 게임이 끝납니다.</p>
+      <p>12라운드 동안 매 차례 주사위 5개를 최대 3번 굴립니다. 굴리기 버튼이나 주사위 통을 누르고 있으면 통을 흔들고, 손을 떼면 던집니다. 탁자의 주사위를 누르면 앞줄에 고정되고, 고정하지 않은 주사위만 다시 던집니다. 차례마다 비어 있는 족보 하나에 반드시 점수를 기록해야 하며(0점 가능), 모든 칸을 채우면 게임이 끝납니다.</p>
       <table class="rules-table" id="rules-table"></table>
       <p><b>보너스:</b> 에이스~식스 합계가 63점 이상이면 +35점</p>
       <button id="btn-rules-close" class="primary">닫기</button>
@@ -108,7 +111,10 @@
 
   <div id="toast" class="toast hidden"></div>
 </div>
+<script src="vendor/three.min.js"></script>
 <script src="game.js"></script>
+<script src="sound.js"></script>
+<script src="dice3d.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
