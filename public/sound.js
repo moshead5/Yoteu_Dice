@@ -1,7 +1,12 @@
 // WebAudio 합성 효과음 (외부 파일 없음)
 (function (root) {
-  let ctx = null, master = null, noiseBuf = null, muted = false, rattleTimer = null;
-  try { muted = localStorage.getItem('yacht.muted') === '1'; } catch (e) { /* 무시 */ }
+  let ctx = null, master = null, noiseBuf = null, muted = false, volume = 0.7, rattleTimer = null, lastHit = 0;
+  try {
+    muted = localStorage.getItem('yacht.muted') === '1';
+    const v = parseFloat(localStorage.getItem('yacht.volume'));
+    if (v >= 0 && v <= 1) volume = v;
+  } catch (e) { /* 무시 */ }
+  const level = () => (muted ? 0 : volume * volume * 0.9); // 귀에 자연스럽게 제곱 곡선
 
   function ensure() {
     if (!ctx) {
@@ -9,7 +14,7 @@
       if (!AC) return null;
       ctx = new AC();
       master = ctx.createGain();
-      master.gain.value = muted ? 0 : 0.6;
+      master.gain.value = level();
       master.connect(ctx.destination);
       noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 0.5, ctx.sampleRate);
       const d = noiseBuf.getChannelData(0);
@@ -60,13 +65,35 @@
     setMuted(m) {
       muted = m;
       try { localStorage.setItem('yacht.muted', m ? '1' : '0'); } catch (e) { /* 무시 */ }
-      if (master) master.gain.value = m ? 0 : 0.6;
+      if (master) master.gain.value = level();
       if (m) S.rattle(false);
+    },
+    get volume() { return volume; },
+    setVolume(v) {
+      volume = Math.max(0, Math.min(1, v));
+      try { localStorage.setItem('yacht.volume', String(volume)); } catch (e) { /* 무시 */ }
+      if (master) master.gain.setTargetAtTime(level(), ctx.currentTime, 0.02);
+    },
+    // 손으로 흔들 때: 통의 가속도에 비례한 충돌음
+    shakeHit(strength) {
+      if (!ensure() || muted) return;
+      const now = ctx.currentTime;
+      if (now - lastHit < 0.035) return;
+      lastHit = now;
+      const n = 1 + Math.floor(Math.random() * 2 + strength * 2);
+      for (let i = 0; i < n; i++) clack(now + Math.random() * 0.025, 0.35 + strength * 0.65);
+      if (strength > 0.45 && Math.random() < 0.6) cupThud(now, strength);
+    },
+    // 주사위끼리 부딪힘 (탁자 위)
+    knock(strength) {
+      if (!ensure() || muted) return;
+      clack(ctx.currentTime, Math.min(1, strength));
     },
     // 통 흔들기: 켜져 있는 동안 주사위 달그락 소리 반복
     rattle(on) {
       clearTimeout(rattleTimer); rattleTimer = null;
       if (!on || !ensure() || muted) return;
+      if (on === 'soft') { /* 기본 */ }
       const step = () => {
         const t = ctx.currentTime;
         const n = 1 + Math.floor(Math.random() * 3);

@@ -57,7 +57,7 @@
       clearTimeout(this.timer);
       const g = this.game;
       if (!g || g.phase !== 'playing' || !g.players[g.current].isBot) return;
-      const wait = g.rollsLeft === Yacht.ROLLS_PER_TURN ? 900 : 1700; // 던지는 연출 시간 확보
+      const wait = g.rollsLeft === Yacht.ROLLS_PER_TURN ? 900 : 2700; // 쏟아져 멈출 때까지 기다림
       this.timer = setTimeout(() => {
         const p = g.players[g.current];
         const a = Yacht.botAction(g, p.difficulty);
@@ -65,7 +65,7 @@
         if (a.type === 'hold') { Yacht.setHeld(g, a.held); this.emit(); }
         // 통 흔들기 → 던지기
         this.shaking = p.id; onState(this.state());
-        this.timer = setTimeout(() => { this.shaking = null; Yacht.roll(g); this.emit(); }, 700);
+        this.timer = setTimeout(() => { this.shaking = null; Yacht.roll(g); this.emit(); }, 1100);
       }, wait);
     }
     async act(a) {
@@ -73,7 +73,7 @@
       try {
         if (a.type === 'start') { this.start(); return; }
         if (!g || g.players[g.current].id !== 'me') throw new Error('내 차례가 아닙니다');
-        if (a.type === 'shake') { this.shaking = 'me'; onState(this.state()); return; }
+        if (a.type === 'shake') { this.shaking = a.on === false ? null : 'me'; onState(this.state()); return; }
         if (a.type === 'roll') { this.shaking = null; Yacht.roll(g); }
         else if (a.type === 'hold') Yacht.toggleHold(g, a.index);
         else if (a.type === 'score') this.scoreAndLog(a.cat);
@@ -137,39 +137,23 @@
 
   // ---------- 렌더링 ----------
   // ---------- 3D 탁자 / 흔들기 ----------
-  let board = null, animating = false, localShake = null;
+  let board = null, animating = false, grabbing = false;
   function getBoard() {
     if (!board) {
       board = new Dice3D($('#board'), {
         onDieClick: i => { if (canHold()) ctrl.act({ type: 'hold', index: i }); },
-        onCupDown: () => startShake(),
-        canShake: () => canRoll(),
+        canGrab: () => canRoll(),
+        onGrab: () => { Sound.unlock(); grabbing = true; ctrl.act({ type: 'shake' }); renderGame(); },
+        onCancel: () => { grabbing = false; ctrl.act({ type: 'shake', on: false }); toast('통을 잡은 채로 흔든 다음 놓으세요'); renderGame(); },
+        onRelease: () => { grabbing = false; animating = true; ctrl.act({ type: 'roll' }); renderGame(); },
       });
+      window.__yachtBoard = board; // 디버그/테스트용
     }
     return board;
   }
   function isMyTurn() { const g = state && state.game; return !!(g && g.phase === 'playing' && g.players[g.current].id === ctrl.myId); }
   function canRoll() { return isMyTurn() && state.game.rollsLeft > 0 && !animating; }
-  function canHold() { const g = state.game; return isMyTurn() && g.rollsLeft > 0 && g.rollsLeft < Yacht.ROLLS_PER_TURN && !animating; }
-  function startShake() {
-    Sound.unlock();
-    if (localShake || !canRoll()) return;
-    localShake = { at: performance.now() };
-    getBoard().shake(true); Sound.rattle(true);
-    $('#btn-roll').classList.add('shaking');
-    ctrl.act({ type: 'shake' });
-  }
-  function endShake() {
-    if (!localShake || localShake.releasing) return;
-    localShake.releasing = true;
-    const wait = Math.max(0, 450 - (performance.now() - localShake.at));
-    setTimeout(() => {
-      localShake = null;
-      Sound.rattle(false);
-      $('#btn-roll').classList.remove('shaking');
-      ctrl.act({ type: 'roll' });
-    }, wait);
-  }
+  function canHold() { const g = state.game; return isMyTurn() && g.rollsLeft > 0 && g.rollsLeft < Yacht.ROLLS_PER_TURN && !animating && !grabbing; }
 
   function sync3d(prev, s) {
     const g = s.game, b = getBoard();
@@ -187,20 +171,18 @@
     }
     if (rolledNow) {
       animating = true;
-      b.shake(false); Sound.rattle(false);
-      b.throwDice(g.dice, g.held).then(() => { animating = false; if (state && state.game) renderGame(); });
+      b.roll(g.dice, g.held, g.holdOrder).then(() => { animating = false; if (state && state.game) renderGame(); });
     } else if (turnChanged) {
-      animating = false;
-      if (rolled) b.setInstant(g.dice, g.held, true); else b.clear();
+      animating = false; grabbing = false;
+      if (rolled) b.setInstant(g.dice, g.held, true, g.holdOrder); else b.clear();
       if (g.phase === 'playing' && g.players[g.current].id === ctrl.myId && prev) setTimeout(() => Sound.myTurn(), 250);
-    } else if (rolled && prev && prev.held.join() !== g.held.join()) {
-      b.setHeld(g.held);
+    } else if (rolled && prev && ((prev.holdOrder || []).join() !== (g.holdOrder || []).join() || prev.held.join() !== g.held.join())) {
+      b.setHeld(g.held, g.holdOrder);
       Sound.hold(g.held.filter(Boolean).length > prev.held.filter(Boolean).length);
     }
     // 다른 사람(봇) 흔들기
     const otherShaking = s.shaking && s.shaking !== ctrl.myId && !rolledNow;
-    if (otherShaking) { b.shake(true); Sound.rattle(true); }
-    else if (!localShake) { b.shake(false); Sound.rattle(false); }
+    b.autoShake(!!otherShaking);
   }
 
   function onState(s) {
@@ -245,10 +227,10 @@
     banner.textContent = g.phase === 'over' ? '게임 종료!' : myTurn ? '내 차례!' : `${cur.name}의 차례${meIdx < 0 ? ' (관전 중)' : ''}`;
 
     getBoard().clickable = canHold();
-    const rb = $('#btn-roll');
-    rb.disabled = !myTurn || g.rollsLeft === 0 || animating;
-    rb.textContent = g.phase === 'over' ? '게임 종료' : myTurn ? (g.rollsLeft === 0 ? '족보를 선택하세요' : `던지기 (${g.rollsLeft}회 남음)`) : (state.shaking ? `${cur.name}: 통 흔드는 중` : '상대 차례');
-    $('#hold-hint').textContent = !myTurn || animating ? '' : !rolled ? '버튼이나 주사위 통을 누르고 있다가 떼세요 (Space 키도 가능)' : g.rollsLeft > 0 ? '탁자 위 주사위를 눌러 고정하고 다시 던지거나, 점수판에서 족보를 고르세요' : '점수판에서 기록할 족보를 고르세요';
+    const rs = $('#roll-status');
+    rs.textContent = g.phase === 'over' ? '게임 종료' : myTurn ? (g.rollsLeft === 0 ? '족보를 선택하세요' : `남은 굴림 ${g.rollsLeft}회`) : (state.shaking ? `${cur.name}: 통 흔드는 중` : '상대 차례');
+    rs.classList.toggle('mine', myTurn && g.rollsLeft > 0);
+    $('#hold-hint').textContent = !myTurn || animating ? '' : grabbing ? '흔들고 원하는 방향으로 놓으세요' : !rolled ? '주사위 통을 마우스로 잡고 흔든 다음 놓으세요' : g.rollsLeft > 0 ? '탁자 위 주사위를 눌러 앞줄에 고정하고, 통을 잡아 다시 던지거나 점수판에서 족보를 고르세요' : '점수판에서 기록할 족보를 고르세요';
 
     renderSheet(g, myTurn && rolledVisible, rolledVisible);
     $('#log').innerHTML = state.log.slice().reverse().map(l => `<div>${esc(l.text)}</div>`).join('');
@@ -318,12 +300,14 @@
   $('#btn-leave').onclick = async () => { await ctrl.act({ type: 'leave' }); store('sessionStorage', 'yacht.session', null); backToMenu(); };
   $('#btn-copy').onclick = () => navigator.clipboard.writeText(shareUrl.split(' ')[0]).then(() => toast('주소를 복사했습니다'), () => toast(shareUrl));
   $('#member-list').onclick = e => { const id = e.target.dataset.kick; if (id) ctrl.act({ type: 'kick', target: id }); };
-  $('#btn-roll').addEventListener('pointerdown', e => { e.preventDefault(); startShake(); });
-  window.addEventListener('pointerup', () => endShake());
-  window.addEventListener('pointercancel', () => endShake());
-  window.addEventListener('blur', () => endShake());
   $('#btn-mute').onclick = () => { Sound.setMuted(!Sound.muted); updateMute(); };
-  function updateMute() { $('#btn-mute').textContent = Sound.muted ? '소리 꺼짐' : '소리 켜짐'; }
+  $('#vol').addEventListener('input', e => { Sound.setVolume(e.target.value / 100); if (Sound.muted) Sound.setMuted(false); updateMute(); });
+  $('#vol').addEventListener('change', () => Sound.score(5));
+  function updateMute() {
+    $('#btn-mute').textContent = Sound.muted ? '음소거' : '소리';
+    $('#btn-mute').classList.toggle('off', Sound.muted);
+    $('#vol').value = Math.round(Sound.volume * 100);
+  }
   updateMute();
   document.addEventListener('pointerdown', () => Sound.unlock(), { once: true });
   $('#sheet').onclick = e => {
@@ -349,12 +333,10 @@
   };
   document.addEventListener('keydown', e => {
     if (!state || !state.game || e.target.tagName === 'INPUT') return;
-    if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) startShake(); }
     if (/^Digit[1-5]$/.test(e.code) && canHold()) ctrl.act({ type: 'hold', index: Number(e.code.slice(5)) - 1 });
   });
-  document.addEventListener('keyup', e => { if (e.code === 'Space') endShake(); });
 
-  document.addEventListener('click', e => { if (e.target.closest('button') && !e.target.closest('#btn-roll')) Sound.click(); });
+  document.addEventListener('click', e => { if (e.target.closest('button') && !e.target.closest('#btn-mute')) Sound.click(); });
 
   // 규칙
   $('#rules-table').innerHTML = C.map(c => `<tr><td>${c.name}</td><td>${c.desc}</td></tr>`).join('');

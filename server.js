@@ -83,7 +83,7 @@ function scheduleBot() {
   const auto = gp.isBot || !m || !m.connected;
   if (!auto) return;
   // 접속이 끊긴 사람은 15초 기다린 뒤 대신 진행. 봇은 던지는 연출이 끝날 시간을 둔다
-  const delay = !gp.isBot ? 15000 : g.rollsLeft === Y.ROLLS_PER_TURN ? BOT_DELAY : BOT_DELAY + 900;
+  const delay = !gp.isBot ? 15000 : g.rollsLeft === Y.ROLLS_PER_TURN ? BOT_DELAY : BOT_DELAY + 1900;
   botTimer = setTimeout(() => {
     if (room.game !== g || g.players[g.current] !== gp || g.phase !== 'playing') return;
     const a = Y.botAction(g, gp.difficulty || 'normal');
@@ -96,7 +96,7 @@ function scheduleBot() {
       room.shaking = null;
       Y.roll(g);
       broadcast();
-    }, 700);
+    }, 1100);
   }, delay);
 }
 
@@ -161,7 +161,7 @@ function handleAction(me, body) {
     case 'shake':
       if (!myTurn) throw new Error('내 차례가 아닙니다');
       if (g.rollsLeft <= 0) throw new Error('더 이상 굴릴 수 없습니다');
-      room.shaking = me.id;
+      room.shaking = body.on === false ? null : me.id;
       return;
     case 'roll':
       room.shaking = null;

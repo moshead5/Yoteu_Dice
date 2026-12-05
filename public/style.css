@@ -106,3 +106,10 @@ button.link { background: none; border: none; color: var(--muted); text-decorati
 .modal .row { margin-top: 16px; }
 
 @media (prefers-reduced-motion: reduce) { .roll-btn.shaking { animation: none; } }
+
+.vol { display: flex; align-items: center; gap: 6px; background: rgba(0,0,0,.2); border-radius: 10px; padding: 2px 8px 2px 2px; }
+.vol input[type=range] { width: 90px; margin: 0; padding: 0; accent-color: var(--accent); background: transparent; border: 0; }
+#btn-mute.off { opacity: .6; text-decoration: line-through; }
+.roll-status { display: inline-block; margin-top: 10px; padding: 10px 22px; border-radius: 99px; background: rgba(0,0,0,.25); font-weight: 800; color: #d8ece2; }
+.roll-status.mine { background: var(--accent); color: var(--accent-ink); }
+.board canvas { cursor: default; }

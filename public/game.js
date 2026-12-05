@@ -74,6 +74,7 @@
       round: 1,
       dice: [1, 1, 1, 1, 1],
       held: [false, false, false, false, false],
+      holdOrder: [],   // 고정한 순서 (앞칸부터)
       rollsLeft: ROLLS_PER_TURN,
       lastScored: null,
       winners: null,
@@ -87,7 +88,7 @@
     if (g.rollsLeft <= 0) throw new Error('더 이상 굴릴 수 없습니다');
     const first = g.rollsLeft === ROLLS_PER_TURN;
     g.dice = g.dice.map((d, i) => (!first && g.held[i] ? d : randomDie(rng)));
-    if (first) g.held = [false, false, false, false, false];
+    if (first) { g.held = [false, false, false, false, false]; g.holdOrder = []; }
     g.rollsLeft--;
   }
 
@@ -97,11 +98,19 @@
     if (g.rollsLeft === 0) throw new Error('마지막 굴림 후에는 고정할 수 없습니다');
     if (i < 0 || i > 4) throw new Error('잘못된 주사위');
     g.held[i] = !g.held[i];
+    syncOrder(g);
+  }
+
+  function syncOrder(g) {
+    const order = (g.holdOrder || []).filter(i => g.held[i]);
+    g.held.forEach((h, i) => { if (h && !order.includes(i)) order.push(i); });
+    g.holdOrder = order;
   }
 
   function setHeld(g, held) {
     if (g.rollsLeft === ROLLS_PER_TURN || g.rollsLeft === 0) return;
     g.held = held.slice(0, 5).map(Boolean);
+    syncOrder(g);
   }
 
   function score(g, cat) {
@@ -115,6 +124,7 @@
     g.lastScored = { player: g.current, cat, pts, dice: g.dice.slice() };
     // 다음 차례
     g.held = [false, false, false, false, false];
+    g.holdOrder = [];
     g.rollsLeft = ROLLS_PER_TURN;
     g.current++;
     if (g.current >= g.players.length) {
