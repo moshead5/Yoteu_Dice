@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>야추 다이스</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <!-- 메인 메뉴 -->
+  <section id="screen-menu" class="screen">
+    <h1 class="logo">🎲 야추 다이스</h1>
+    <div class="card menu-card">
+      <label>닉네임 <input id="name-input" maxlength="16" placeholder="이름을 입력하세요"></label>
+      <div class="menu-section">
+        <h2>솔로 (봇 대전)</h2>
+        <div class="row">
+          <label>봇 수
+            <select id="solo-bots"><option>1</option><option>2</option><option>3</option></select>
+          </label>
+          <label>난이도
+            <select id="solo-diff">
+              <option value="easy">쉬움</option>
+              <option value="normal" selected>보통</option>
+              <option value="hard">어려움</option>
+            </select>
+          </label>
+        </div>
+        <button id="btn-solo" class="primary">솔로 시작</button>
+      </div>
+      <div class="menu-section">
+        <h2>멀티플레이</h2>
+        <p id="multi-note" class="muted">이 주소의 서버 방에 입장합니다.</p>
+        <button id="btn-multi" class="primary">방 입장</button>
+      </div>
+      <button id="btn-rules" class="link">규칙 보기</button>
+    </div>
+  </section>
+
+  <!-- 대기실 -->
+  <section id="screen-lobby" class="screen hidden">
+    <h1 class="logo small">🎲 대기실</h1>
+    <div class="card">
+      <p class="muted">같은 네트워크의 친구는 아래 주소로 접속하세요.</p>
+      <p class="share"><code id="share-url"></code> <button id="btn-copy" class="small">복사</button></p>
+      <ul id="member-list" class="member-list"></ul>
+      <div id="host-controls" class="host-controls">
+        <div class="row">
+          <select id="bot-diff">
+            <option value="easy">쉬움</option>
+            <option value="normal" selected>보통</option>
+            <option value="hard">어려움</option>
+          </select>
+          <button id="btn-add-bot">봇 추가</button>
+        </div>
+        <label class="check"><input type="checkbox" id="chk-shuffle" checked> 순서 무작위</label>
+        <button id="btn-start" class="primary">게임 시작</button>
+      </div>
+      <p id="wait-host" class="muted hidden">방장이 게임을 시작하길 기다리는 중…</p>
+      <button id="btn-leave" class="link">나가기</button>
+    </div>
+  </section>
+
+  <!-- 게임 -->
+  <section id="screen-game" class="screen hidden">
+    <header class="game-header">
+      <button id="btn-exit" class="small">메뉴</button>
+      <div id="round-info"></div>
+      <button id="btn-rules2" class="small">규칙</button>
+    </header>
+    <div class="game-layout">
+      <div class="play-area">
+        <div id="turn-banner" class="turn-banner"></div>
+        <div id="dice-tray" class="dice-tray"></div>
+        <p id="hold-hint" class="muted hint"></p>
+        <button id="btn-roll" class="primary roll-btn">굴리기</button>
+        <div id="log" class="log"></div>
+      </div>
+      <div class="sheet-wrap">
+        <table id="sheet" class="sheet"></table>
+      </div>
+    </div>
+  </section>
+
+  <!-- 결과 -->
+  <div id="result-modal" class="modal hidden">
+    <div class="card">
+      <h2 id="result-title"></h2>
+      <ol id="result-list" class="result-list"></ol>
+      <div class="row center">
+        <button id="btn-again" class="primary">다시 하기</button>
+        <button id="btn-menu">메뉴로</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 규칙 -->
+  <div id="rules-modal" class="modal hidden">
+    <div class="card rules">
+      <h2>규칙</h2>
+      <p>12라운드 동안 매 차례 주사위 5개를 최대 3번 굴립니다. 굴린 뒤 원하는 주사위를 눌러 고정하고 나머지만 다시 굴릴 수 있습니다. 차례마다 비어 있는 족보 하나에 반드시 점수를 기록해야 하며(0점 가능), 모든 칸을 채우면 게임이 끝납니다.</p>
+      <table class="rules-table" id="rules-table"></table>
+      <p><b>보너스:</b> 에이스~식스 합계가 63점 이상이면 +35점</p>
+      <button id="btn-rules-close" class="primary">닫기</button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+</div>
+<script src="game.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
