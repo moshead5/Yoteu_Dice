@@ -12,20 +12,20 @@
   const TABLE = { minX: -7.25, maxX: 7.25, minZ: -4.15, maxZ: 4.15 };
   const DIVIDER_Z = 2.0;                       // 보관 칸 앞 칸막이
   const DIVIDER_END_X = 3.8;                   // 칸막이 오른쪽 끝 (그 옆은 통 자리)
-  const CUP_SCALE = 0.8;
+  const CUP_SCALE = 0.95;
   const PLAY = { minX: TABLE.minX, maxX: TABLE.maxX, minZ: TABLE.minZ, maxZ: DIVIDER_Z - 0.08 };
-  const CUP_HOME = new V3(5.4, 0, 3.08);        // 앞줄 오른쪽 통 자리 (탁자 위 주사위를 가리지 않음)
+  const CUP_HOME = new V3(5.35, 0, 2.98);        // 앞줄 오른쪽 통 자리 (탁자 위 주사위를 가리지 않음)
   const CUP_R = 1.45 * CUP_SCALE;              // 통 바닥 반지름(충돌용)
   const LIFT = 1.4;                            // 잡았을 때 들어올리는 높이
   const POUR_LIFT = 2.4;                       // 쏟을 때 통 바닥 높이
   const POUR_ANGLE = 1.78;                     // 쏟을 때 기울기 (약 102도)
   const CUP_LEN = 2.6, CUP_IN_R = 1.2;          // 통 안쪽 길이/반지름
   const EXIT_Y = CUP_LEN + 0.45;                // 이 높이(통 로컬)를 지나면 통 밖
-  const keepPos = slot => new V3(-3.4 + slot * 1.18, 0.36, 3.08);
+  const keepPos = slot => new V3(-3.6 + slot * 1.32, DS / 2, 3.08);
   // 통 안 주사위 자리 (통 로컬 좌표)
   const CUP_SLOTS = [new V3(-0.42, 0.72, -0.4), new V3(0.44, 0.72, -0.36), new V3(-0.4, 0.72, 0.44), new V3(0.44, 0.73, 0.42), new V3(0.02, 1.62, 0.03)];
 
-  const DS = 0.72;                             // 주사위 한 변 길이
+  const DS = 0.86;                             // 주사위 한 변 길이
   const ease = t => 1 - Math.pow(1 - t, 3);
   const smooth = t => t * t * (3 - 2 * t);
 
@@ -223,7 +223,7 @@
       s.add(felt);
       const slotMat = new THREE.MeshBasicMaterial({ color: 0x0c3d2b, transparent: true, opacity: 0.55 });
       for (let i = 0; i < 5; i++) {
-        const slot = new THREE.Mesh(new THREE.PlaneGeometry(0.98, 0.98), slotMat);
+        const slot = new THREE.Mesh(new THREE.PlaneGeometry(1.14, 1.14), slotMat);
         slot.rotation.x = -Math.PI / 2;
         slot.position.copy(keepPos(i)).setY(0.01);
         s.add(slot);
@@ -233,7 +233,7 @@
       rail(16, 0.6, 0.5, 0, -4.4); rail(16, 0.6, 0.5, 0, 4.4); rail(0.5, 0.6, 9.3, -7.75, 0); rail(0.5, 0.6, 9.3, 7.75, 0);
       rail(DIVIDER_END_X - TABLE.minX, 0.22, 0.14, (DIVIDER_END_X + TABLE.minX) / 2, DIVIDER_Z);
       // 통 자리 받침
-      const dock = new THREE.Mesh(new THREE.CircleGeometry(1.25, 40), new THREE.MeshBasicMaterial({ color: 0x0c3d2b, transparent: true, opacity: 0.55 }));
+      const dock = new THREE.Mesh(new THREE.CircleGeometry(1.45, 40), new THREE.MeshBasicMaterial({ color: 0x0c3d2b, transparent: true, opacity: 0.55 }));
       dock.rotation.x = -Math.PI / 2; dock.position.set(CUP_HOME.x, 0.01, CUP_HOME.z); s.add(dock);
 
       // 주사위 통
@@ -544,7 +544,7 @@
       for (let i = 0; i < 5; i++) {
         let p, tries = 0;
         do { p = new V3(-5.5 + Math.random() * 11.5, DS / 2, -3.4 + Math.random() * 4.7); tries++; }
-        while (tries < 200 && spots.some(q => q.distanceTo(p) < 1.25));
+        while (tries < 200 && spots.some(q => q.distanceTo(p) < 1.45));
         spots.push(p);
       }
       return spots;
